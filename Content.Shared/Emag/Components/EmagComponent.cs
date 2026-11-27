@@ -29,6 +29,9 @@ public sealed partial class EmagComponent : Component
     [AutoNetworkedField]
     public EmagType EmagType = EmagType.Interaction;
 
+    [DataField]
+    public bool UseOnInteract = true;
+
     /// <summary>
     /// What sound should the emag play when used
     /// </summary>

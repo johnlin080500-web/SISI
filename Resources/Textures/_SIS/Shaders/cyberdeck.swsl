@@ -1,0 +1,20 @@
+uniform sampler2D SCREEN_TEXTURE;
+uniform highp vec2 target_center;
+uniform highp float target_radius;
+
+void fragment()
+{
+    highp vec3 scene = texture2D(SCREEN_TEXTURE, FRAGCOORD.xy * SCREEN_PIXEL_SIZE).rgb;
+    highp float luminance = dot(scene, vec3(0.2126, 0.7152, 0.0722));
+    highp vec3 blue = mix(scene, luminance * vec3(0.52, 0.84, 1.20), 0.32);
+    highp float line = 0.96 + 0.04 * sin(FRAGCOORD.y * 2.1);
+    highp vec2 pixel = floor(FRAGCOORD.xy);
+    highp float noise = fract(sin(dot(pixel, vec2(12.9898, 78.233)) + floor(TIME * 12.0)) * 43758.5453);
+    blue = blue * line + (noise - 0.5) * 0.022;
+
+    highp float d = length((FRAGCOORD.xy - target_center) / target_radius);
+    highp float tint = 1.0 - smoothstep(0.75, 1.04, d);
+    highp float outline = smoothstep(0.86, 0.95, d) * (1.0 - smoothstep(0.98, 1.08, d));
+    highp vec3 red = mix(scene, vec3(0.28 + luminance * 0.65, 0.10 * luminance, 0.15 * luminance), 0.45);
+    COLOR = vec4(mix(mix(blue, red, tint), vec3(0.88, 0.12, 0.16), outline * 0.6), 1.0);
+}

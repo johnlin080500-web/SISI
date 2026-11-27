@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+- type: organCategory
+  id: SisCyberdeck
+
+- type: entity
+  parent: BaseAugment
+  id: SisCyberdeck
+  name: cyberdeck
+  description: A cranial implant with two slots for quickhack drives.
+  components:
+  - type: Sprite
+    sprite: _Shitmed/Objects/Augments/power.rsi
+    state: cell
+  - type: ChildOrgan
+    parents: [Head]
+  - type: Organ
+    category: SisCyberdeck
+  - type: OrganComponents
+    onAdd:
+    - type: CyberdeckUser
+  - type: Cyberdeck
+  - type: Cybernetics
+  - type: Emag
+    useOnInteract: false
+  - type: ContainerContainer
+    containers:
+      drive_1: !type:ContainerSlot {}
+      drive_2: !type:ContainerSlot {}
+  - type: ItemSlots
+    slots:
+      drive_1:
+        ejectOnBreak: true
+        whitelist:
+          components: [QuickhackDrive]
+      drive_2:
+        priority: 1
+        ejectOnBreak: true
+        whitelist:
+          components: [QuickhackDrive]
+
+- type: entity
+  parent: BaseAutosurgeonSyndicate
+  id: SisAutosurgeonCyberdeck
+  name: syndicate autosurgeon (cyberdeck)
+  description: Installs a cyberdeck in a dedicated slot in the head.
+  components:
+  - type: AutoSurgeon
+    entries:
+    - targetCategory: Head
+      newOrganProto: SisCyberdeck
+      installInEmptySlot: true
+
+- type: entity
+  parent: [BaseItem, BaseSyndicateContraband]
+  id: SisQuickhackDriveEngineering
+  name: engineering quickhack drive
+  description: Contains programs for remote control of station engineering systems.
+  components:
+  - type: Sprite
+    sprite: Objects/Misc/module.rsi
+    state: datadisk_base
+  - type: QuickhackDrive
+    programs: [Open, Close, Bolt, Unbolt, DisableCamera, ViewCamera, ToggleBreaker, Vend]
+
+- type: listing
+  id: SisUplinkCyberdeck
+  name: uplink-sis-cyberdeck-name
+  description: uplink-sis-cyberdeck-desc
+  productEntity: SisAutosurgeonCyberdeck
+  cost:
+    Telecrystal: 70
+  categories: [UplinkImplants]
+
+- type: listing
+  id: SisUplinkQuickhackDriveEngineering
+  name: uplink-sis-engineering-drive-name
+  description: uplink-sis-engineering-drive-desc
+  productEntity: SisQuickhackDriveEngineering
+  cost:
+    Telecrystal: 30
+  categories: [UplinkImplants]
+
+- type: entity
+  parent: [BaseItem, BaseSyndicateContraband]
+  id: SisQuickhackDriveIntrusion
+  name: intrusion quickhack drive
+  description: Contains programs that bypass access controls and compromise electronics.
+  components:
+  - type: Sprite
+    sprite: Objects/Misc/module.rsi
+    state: datadisk_encrypted
+  - type: QuickhackDrive
+    programs: [EmagAccess, EmagElectronics]
+
+- type: listing
+  id: SisUplinkQuickhackDriveIntrusion
+  name: uplink-sis-intrusion-drive-name
+  description: uplink-sis-intrusion-drive-desc
+  productEntity: SisQuickhackDriveIntrusion
+  cost:
+    Telecrystal: 30
+  categories: [UplinkImplants]
+
+- type: entity
+  parent: [BaseItem, BaseSyndicateContraband]
+  id: SisQuickhackDriveCombat
+  name: combat quickhack drive
+  description: Contains offensive programs for use against cybernetics and electronics.
+  components:
+  - type: Sprite
+    sprite: Objects/Misc/module.rsi
+    layers:
+    - state: datadisk_base
+    - state: datadisk_label
+      color: "#e75c64"
+  - type: QuickhackDrive
+    programs: [ShortCircuit, Overheat, BorgFault, Detonate]
+
+- type: listing
+  id: SisUplinkQuickhackDriveCombat
+  name: uplink-sis-combat-drive-name
+  description: uplink-sis-combat-drive-desc
+  productEntity: SisQuickhackDriveCombat
+  cost:
+    Telecrystal: 30
+  categories: [UplinkImplants]

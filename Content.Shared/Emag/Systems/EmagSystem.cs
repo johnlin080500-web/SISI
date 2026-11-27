@@ -51,7 +51,7 @@ public sealed partial class EmagSystem : EntitySystem
     }
     private void OnAfterInteract(EntityUid uid, EmagComponent comp, AfterInteractEvent args)
     {
-        if (!args.CanReach || args.Target is not { } target)
+        if (!comp.UseOnInteract || !args.CanReach || args.Target is not { } target)
             return;
 
         args.Handled = TryEmagEffect((uid, comp), args.User, target);
@@ -84,7 +84,7 @@ public sealed partial class EmagSystem : EntitySystem
 
         var typeToUse = customEmagType ?? ent.Comp.EmagType;
 
-        var emaggedEvent = new GotEmaggedEvent(user, ent.Comp.EmagType, EmagUid: ent); // Goob - add ent
+        var emaggedEvent = new GotEmaggedEvent(user, typeToUse, EmagUid: ent); // Goob - add ent
         RaiseLocalEvent(target, ref emaggedEvent);
         if (!emaggedEvent.Handled)
             return false;

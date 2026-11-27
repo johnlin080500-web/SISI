@@ -2,7 +2,9 @@
 
 using Content.Medical.Common.Body;
 using Content.Medical.Shared.Body;
+using Content.Shared.Administration.Logs;
 using Content.Shared.Buckle.Components;
+using Content.Shared.Database;
 using Content.Shared.Body;
 using Content.Shared.DoAfter;
 using Content.Shared.Examine;
@@ -18,6 +20,7 @@ namespace Content.Goobstation.Shared.Autosurgeon;
 // It should also maybe be in _Shitmed instead of here, but who cares.
 public sealed partial class AutoSurgeonSystem : EntitySystem
 {
+    [Dependency] private ISharedAdminLogManager _admin = default!;
     [Dependency] private BodySystem _body = default!;
     [Dependency] private BodyPartSystem _part = default!;
     [Dependency] private ForensicsSystem _forensics = default!;
@@ -46,6 +49,10 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
             return;
         }
 
+        var requiresInstallation = ent.Comp.Entries.Any(entry => entry.InstallInEmptySlot);
+        if (requiresInstallation && _net.IsClient)
+            return;
+
         if (!_doAfter.TryStartDoAfter(new DoAfterArgs(
                 EntityManager,
                 ent.Owner,
@@ -58,8 +65,11 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
                 BreakOnMove = true,
                 DistanceThreshold = 0.1f,
                 MovementThreshold = 0.1f,
-            }))
+            }, out var operation))
             return;
+
+        if (requiresInstallation)
+            ent.Comp.Installation = operation;
 
         _popup.PopupEntity($"Вы запускаете {name}...", ent, user, PopupType.Medium); // SIS-TODO: Анхаркод локали
 
@@ -75,7 +85,13 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnUnstrapped(Entity<AutoSurgeonComponent> ent, ref UnstrappedEvent args)
     {
-        // no sound spamming idc about the doafter, just run away
+        if (ent.Comp.Installation is {} operation)
+        {
+            ent.Comp.Installation = null;
+            _doAfter.Cancel(operation);
+        }
+
+        // Existing replacement operations retain their original behavior.
         _audio.Stop(ent.Comp.ActiveSound);
         ent.Comp.ActiveSound = null;
     }
@@ -89,11 +105,30 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
         if (args.Cancelled || ent.Comp.Used || args.Target is not {} target)
             return;
 
+        var requiresInstallation = ent.Comp.Entries.Any(entry => entry.InstallInEmptySlot);
+        if (requiresInstallation && (_net.IsClient ||
+            !TryComp<BuckleComponent>(target, out var buckle) || buckle.BuckledTo != ent.Owner))
+            return;
+
+        ent.Comp.Installation = null;
+        var installed = false;
+
         var coords = Transform(target).Coordinates;
         foreach (var entry in ent.Comp.Entries)
         {
             if (_body.GetOrgan(target, entry.TargetCategory) is not {} organ)
                 continue;
+
+            if (entry.InstallInEmptySlot)
+            {
+                if (TryInstallInEmptySlot(target, organ, entry))
+                {
+                    installed = true;
+                    _admin.Add(LogType.Action,
+                        $"{ToPrettyString(ent.Owner)} installed {entry.NewOrganProto} in {ToPrettyString(target)}");
+                }
+                continue;
+            }
 
             if (entry.NewOrganProto is {} proto)
             {
@@ -142,9 +177,43 @@ public sealed partial class AutoSurgeonSystem : EntitySystem
             }
         }
 
+        if (requiresInstallation && !installed)
+        {
+            _popup.PopupEntity(Loc.GetString("autosurgeon-implant-install-failed"), ent, target, PopupType.SmallCaution);
+            return;
+        }
+
         if (ent.Comp.OneTimeUse)
             ent.Comp.Used = true;
         Dirty(ent);
+    }
+
+    private bool TryInstallInEmptySlot(EntityUid target, EntityUid parentUid, AutoSurgeonEntry entry)
+    {
+        if (entry.NewOrganProto is not {} proto ||
+            !TryComp<BodyPartComponent>(parentUid, out var part) ||
+            _body.GetBody(parentUid) != target)
+            return false;
+
+        var parent = (parentUid, part);
+        var implant = Spawn(proto, Transform(target).Coordinates);
+        if (_body.GetCategory(implant) is not {} category ||
+            category == entry.TargetCategory ||
+            _body.GetOrgan(target, category) != null)
+        {
+            Del(implant);
+            return false;
+        }
+
+        var addedSlot = !_part.HasOrganSlot(parent, category) && _part.TryAddSlot(parent, category);
+        if (_part.InsertOrgan(parent, implant))
+            return true;
+
+        if (addedSlot)
+            _part.TryRemoveSlot(parent, category);
+
+        Del(implant);
+        return false;
     }
 
     [SubscribeLocalEvent]

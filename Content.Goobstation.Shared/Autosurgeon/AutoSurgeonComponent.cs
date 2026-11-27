@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Content.Shared.Body;
+using Content.Shared.DoAfter;
 using Robust.Shared.Audio;
 
 namespace Content.Goobstation.Shared.Autosurgeon;
@@ -25,6 +26,8 @@ public sealed partial class AutoSurgeonComponent : Component
 
     [DataField]
     public EntityUid? ActiveSound;
+
+    public DoAfterId? Installation;
 }
 
 [DataDefinition]
@@ -56,4 +59,10 @@ public sealed partial class AutoSurgeonEntry
     /// </summary>
     [DataField]
     public EntProtoId<OrganComponent>? NewOrganProto;
+
+    /// <summary>
+    /// Installs the new organ into an empty slot, creating that slot if needed.
+    /// </summary>
+    [DataField]
+    public bool InstallInEmptySlot;
 }
