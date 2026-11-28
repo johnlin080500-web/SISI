@@ -33,6 +33,9 @@ public sealed partial class SurveillanceCameraComponent : Component
     [DataField]
     public bool Active = true;
 
+    [DataField]
+    public bool RemotelyDisabled;
+
     // This one isn't easy to deal with. Will require a UI
     // to change/set this so mapping these in isn't
     // the most terrible thing possible.

@@ -50,9 +50,14 @@ public abstract partial class SharedGasFilterSystem : EntitySystem
     [SubscribeLocalEvent]
     private void OnToggleStatusMessage(Entity<GasFilterComponent> ent, ref GasFilterToggleStatusMessage args)
     {
-        ent.Comp.Enabled = args.Enabled;
+        SetEnabled(ent, args.Enabled, args.Actor);
+    }
+
+    public void SetEnabled(Entity<GasFilterComponent> ent, bool enabled, EntityUid user)
+    {
+        ent.Comp.Enabled = enabled;
         _adminLogger.Add(LogType.AtmosPowerChanged, LogImpact.Medium,
-            $"{ToPrettyString(args.Actor):player} set the power on {ToPrettyString(ent.Owner):device} to {args.Enabled}");
+            $"{ToPrettyString(user):player} set the power on {ToPrettyString(ent.Owner):device} to {enabled}");
 
         DirtyField(ent.Owner, ent.Comp, nameof(GasFilterComponent.Enabled));
         UpdateUi(ent);

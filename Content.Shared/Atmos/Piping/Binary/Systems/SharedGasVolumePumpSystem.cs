@@ -42,13 +42,18 @@ public abstract partial class SharedGasVolumePumpSystem : EntitySystem
 
     private void OnToggleStatusMessage(EntityUid uid, GasVolumePumpComponent pump, GasVolumePumpToggleStatusMessage args)
     {
-        pump.Enabled = args.Enabled;
-        _adminLogger.Add(LogType.AtmosPowerChanged, LogImpact.Medium,
-            $"{ToPrettyString(args.Actor):player} set the power on {ToPrettyString(uid):device} to {args.Enabled}");
+        SetEnabled((uid, pump), args.Enabled, args.Actor);
+    }
 
-        Dirty(uid, pump);
-        UpdateUi((uid, pump));
-        UpdateAppearance(uid, pump);
+    public void SetEnabled(Entity<GasVolumePumpComponent> ent, bool enabled, EntityUid user)
+    {
+        ent.Comp.Enabled = enabled;
+        _adminLogger.Add(LogType.AtmosPowerChanged, LogImpact.Medium,
+            $"{ToPrettyString(user):player} set the power on {ToPrettyString(ent.Owner):device} to {enabled}");
+
+        Dirty(ent.Owner, ent.Comp);
+        UpdateUi(ent);
+        UpdateAppearance(ent.Owner, ent.Comp);
     }
 
     private void OnTransferRateChangeMessage(EntityUid uid, GasVolumePumpComponent pump, GasVolumePumpChangeTransferRateMessage args)

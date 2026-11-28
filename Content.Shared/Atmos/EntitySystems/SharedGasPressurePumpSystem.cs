@@ -66,10 +66,15 @@ public abstract partial class SharedGasPressurePumpSystem : EntitySystem
 
     private void OnToggleStatusMessage(Entity<GasPressurePumpComponent> ent, ref GasPressurePumpToggleStatusMessage args)
     {
-        ent.Comp.Enabled = args.Enabled;
+        SetEnabled(ent, args.Enabled, args.Actor);
+    }
+
+    public void SetEnabled(Entity<GasPressurePumpComponent> ent, bool enabled, EntityUid user)
+    {
+        ent.Comp.Enabled = enabled;
         _adminLogger.Add(LogType.AtmosPowerChanged,
             LogImpact.Medium,
-            $"{ToPrettyString(args.Actor):player} set the power on {ToPrettyString(ent):device} to {args.Enabled}");
+            $"{ToPrettyString(user):player} set the power on {ToPrettyString(ent):device} to {enabled}");
         Dirty(ent);
         UpdateAppearance(ent);
         UpdateUi(ent);

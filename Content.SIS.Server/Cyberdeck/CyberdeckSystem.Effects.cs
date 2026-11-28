@@ -11,8 +11,17 @@ using Content.Shared.Destructible;
 using Content.Shared.Doors.Components;
 using Content.Shared.Doors.Systems;
 using Content.Shared.Emag.Systems;
-using Content.Shared.Emp;
+using Content.Server.SurveillanceCamera;
+using Content.Server.Atmos.Piping.Unary.Components;
+using Content.Server.Atmos.Piping.Unary.EntitySystems;
+using Content.Shared.Atmos.Components;
+using Content.Shared.Atmos.EntitySystems;
+using Content.Shared.Atmos.Piping.Binary.Components;
+using Content.Shared.Atmos.Piping.Binary.Systems;
+using Content.Shared.Atmos.Piping.Trinary.Components;
+using Content.Shared.Atmos.Piping.Trinary.EntitySystems;
 using Content.Shared.Gibbing;
+using Content.Shared.Power.Components;
 using Content.Shared.Power.EntitySystems;
 using Content.Shared.Silicons.Borgs.Components;
 using Content.Shared.Stunnable;
@@ -33,7 +42,14 @@ public sealed partial class CyberdeckSystem
 {
     [Dependency] private SharedDoorSystem _doors = default!;
     [Dependency] private ApcSystem _apc = default!;
-    [Dependency] private SharedEmpSystem _emp = default!;
+    [Dependency] private SurveillanceCameraSystem _cameras = default!;
+    [Dependency] private GasVentPumpSystem _vents = default!;
+    [Dependency] private GasVentScrubberSystem _scrubbers = default!;
+    [Dependency] private SharedGasPressurePumpSystem _pressurePumps = default!;
+    [Dependency] private SharedGasVolumePumpSystem _pumps = default!;
+    [Dependency] private SharedGasMixerSystem _mixers = default!;
+    [Dependency] private SharedGasFilterSystem _filters = default!;
+    [Dependency] private SharedGasValveSystem _valves = default!;
     [Dependency] private SharedPowerReceiverSystem _power = default!;
     [Dependency] private SharedVendingMachineSystem _vendor = default!;
     [Dependency] private EmagSystem _emag = default!;
@@ -56,7 +72,16 @@ public sealed partial class CyberdeckSystem
         {
             Quickhack.Open or Quickhack.Close => HasComp<AirlockComponent>(target) && HasComp<DoorComponent>(target),
             Quickhack.Bolt or Quickhack.Unbolt => HasComp<AirlockComponent>(target) && HasComp<DoorBoltComponent>(target),
-            Quickhack.DisableCamera or Quickhack.ViewCamera => TryComp<SurveillanceCameraComponent>(target, out var camera) && camera.Active,
+            Quickhack.DisableCamera => TryComp<SurveillanceCameraComponent>(target, out var camera) && !camera.RemotelyDisabled,
+            Quickhack.EnableCamera => TryComp<SurveillanceCameraComponent>(target, out var disabledCamera) && disabledCamera.RemotelyDisabled,
+            Quickhack.ViewCamera => TryComp<SurveillanceCameraComponent>(target, out var activeCamera) && activeCamera.Active,
+            Quickhack.ToggleAtmos => HasComp<GasVentPumpComponent>(target) || HasComp<GasVentScrubberComponent>(target) ||
+                HasComp<GasValveComponent>(target) || HasComp<GasVolumePumpComponent>(target) ||
+                HasComp<GasMixerComponent>(target) || HasComp<GasFilterComponent>(target) ||
+                HasComp<GasPressurePumpComponent>(target),
+            Quickhack.ToggleAtmosMode => HasComp<GasVentPumpComponent>(target) || HasComp<GasVentScrubberComponent>(target),
+            Quickhack.TogglePowerSwitch => HasComp<PowerSwitchComponent>(target) &&
+                TryComp<SharedApcPowerReceiverComponent>(target, out var power) && power.NeedsPower,
             Quickhack.ToggleBreaker => HasComp<ApcComponent>(target) && HasComp<PowerNetworkBatteryComponent>(target),
             Quickhack.Vend => TryComp<VendingMachineComponent>(target, out var vendor) && !vendor.Broken &&
                 HasComp<VendingMachineEjectComponent>(target) && _power.IsPowered(target) && FindStock(vendor) != null,
@@ -126,12 +151,46 @@ public sealed partial class CyberdeckSystem
 
                 return _doors.TrySetBoltDown((target, bolts), hack == Quickhack.Bolt, user);
             case Quickhack.DisableCamera:
-                return _emp.TryEmpEffects(target, 0, deck.Comp.CameraDisableTime, user);
-            case Quickhack.ViewCamera:
-                if (!HasComp<ActorComponent>(user) || !TryComp<EyeComponent>(user, out var eye) || eye.Target != null)
+            case Quickhack.EnableCamera:
+                if (!TryComp<SurveillanceCameraComponent>(target, out var camera))
                     return false;
 
-                _cameraViews[user] = new CameraView(deck.Owner, target, _time.CurTime + deck.Comp.CameraViewTime);
+                _cameras.SetRemoteDisabled((target, camera), hack == Quickhack.DisableCamera);
+                return true;
+            case Quickhack.ToggleAtmos:
+                if (TryComp<GasVentPumpComponent>(target, out var vent))
+                    _vents.ToggleEnabled((target, vent));
+                else if (TryComp<GasVentScrubberComponent>(target, out var scrubber))
+                    _scrubbers.ToggleEnabled((target, scrubber));
+                else if (TryComp<GasValveComponent>(target, out var valve))
+                    _valves.Toggle(target, valve);
+                else if (TryComp<GasVolumePumpComponent>(target, out var pump))
+                    _pumps.SetEnabled((target, pump), !pump.Enabled, user);
+                else if (TryComp<GasPressurePumpComponent>(target, out var pressurePump))
+                    _pressurePumps.SetEnabled((target, pressurePump), !pressurePump.Enabled, user);
+                else if (TryComp<GasMixerComponent>(target, out var mixer))
+                    _mixers.SetEnabled((target, mixer), !mixer.Enabled, user);
+                else if (TryComp<GasFilterComponent>(target, out var filter))
+                    _filters.SetEnabled((target, filter), !filter.Enabled, user);
+                else
+                    return false;
+                return true;
+            case Quickhack.ToggleAtmosMode:
+                if (TryComp<GasVentPumpComponent>(target, out var modeVent))
+                    _vents.ToggleMode((target, modeVent));
+                else if (TryComp<GasVentScrubberComponent>(target, out var modeScrubber))
+                    _scrubbers.ToggleMode((target, modeScrubber));
+                else
+                    return false;
+                return true;
+            case Quickhack.TogglePowerSwitch:
+                return _power.TogglePower(target, user: user);
+            case Quickhack.ViewCamera:
+                if (!HasComp<ActorComponent>(user) || !TryComp<EyeComponent>(user, out var eye) ||
+                    (eye.Target != null && (!_cameraViews.TryGetValue(user, out var oldView) || eye.Target != oldView.Camera)))
+                    return false;
+
+                _cameraViews[user] = new CameraView(deck.Owner, target);
                 _eye.SetTarget(user, target, eye);
                 return true;
             case Quickhack.ToggleBreaker:

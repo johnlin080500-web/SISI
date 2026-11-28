@@ -305,6 +305,20 @@ namespace Content.Server.Atmos.Piping.Unary.EntitySystems
             }
         }
 
+        public void ToggleEnabled(Entity<GasVentPumpComponent> device)
+        {
+            device.Comp.Enabled = !device.Comp.Enabled;
+            UpdateState(device.Owner, device.Comp);
+        }
+
+        public void ToggleMode(Entity<GasVentPumpComponent> device)
+        {
+            device.Comp.PumpDirection = device.Comp.PumpDirection == VentPumpDirection.Siphoning
+                ? VentPumpDirection.Releasing
+                : VentPumpDirection.Siphoning;
+            UpdateState(device.Owner, device.Comp);
+        }
+
         private void UpdateState(EntityUid uid, GasVentPumpComponent vent, AppearanceComponent? appearance = null)
         {
             if (!Resolve(uid, ref appearance, false))

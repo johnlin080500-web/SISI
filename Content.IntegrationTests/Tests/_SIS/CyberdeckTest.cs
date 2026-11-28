@@ -2,11 +2,13 @@
 
 using Content.Goobstation.Shared.Autosurgeon;
 using Content.IntegrationTests.Tests.Interaction;
+using Content.Server.SurveillanceCamera;
 using Content.Shared.Body;
 using Content.Shared.Buckle;
 using Content.Shared.Containers.ItemSlots;
 using Content.Shared.Interaction;
 using Content.Shared.Verbs;
+using Content.Shared.SurveillanceCamera.Components;
 using Content.SIS.Shared.Cyberdeck;
 using Robust.Shared.Containers;
 using Robust.Shared.Timing;
@@ -24,7 +26,10 @@ public sealed class CyberdeckTest : InteractionTest
     [Test]
     public async Task InstallsAndUsesCyberdeckThroughNativeInteractions()
     {
-        var airlock = await SpawnEntity("Airlock", SEntMan.GetCoordinates(TargetCoords));
+        var windowCoords = SEntMan.GetCoordinates(TargetCoords);
+        var beyondWindow = windowCoords.Offset(new Vector2(1, 0));
+        await SetTile(Plating, SEntMan.GetNetCoordinates(beyondWindow), MapData.Grid);
+        var airlock = await SpawnEntity("Airlock", beyondWindow);
         var verbs = SEntMan.System<SharedVerbSystem>();
         var coords = SEntMan.GetCoordinates(PlayerCoords);
         var cancelled = await SpawnEntity("SisAutosurgeonCyberdeck", coords);
@@ -82,6 +87,15 @@ public sealed class CyberdeckTest : InteractionTest
             buckle.Unbuckle(SPlayer, SPlayer);
         });
 
+        var wall = await SpawnEntity("WallSolid", windowCoords);
+        await Server.WaitAssertion(() =>
+        {
+            var blocked = verbs.GetLocalVerbs(airlock, SPlayer, typeof(InnateVerb));
+            Assert.That(blocked.Any(verb => verb.Text == Loc.GetString("cyberdeck-scan")), Is.False);
+            SEntMan.DeleteEntity(wall);
+        });
+        await SpawnEntity("Window", windowCoords);
+
         await Server.WaitAssertion(() =>
         {
             var menu = verbs.GetLocalVerbs(airlock, SPlayer, typeof(InnateVerb));
@@ -123,6 +137,20 @@ public sealed class CyberdeckTest : InteractionTest
             Assert.That(SEntMan.EntityExists(drive), Is.True);
             Assert.That(SEntMan.System<SharedContainerSystem>().IsEntityInContainer(drive), Is.False);
             Assert.That(body.GetOrgan(SPlayer, Deck), Is.Null);
+        });
+
+        var camera = await SpawnEntity("SurveillanceCameraEngineering", beyondWindow.Offset(new Vector2(0, 1)));
+        await Server.WaitAssertion(() =>
+        {
+            var cameras = SEntMan.System<SurveillanceCameraSystem>();
+            var component = SEntMan.GetComponent<SurveillanceCameraComponent>(camera);
+            cameras.SetRemoteDisabled((camera, component), true);
+            cameras.SetActive(camera, true, component);
+            Assert.That(component.Active, Is.False, "A power cycle must not override a remote shutdown.");
+
+            cameras.SetRemoteDisabled((camera, component), false);
+            cameras.SetActive(camera, true, component);
+            Assert.That(component.Active, Is.True);
         });
     }
 }

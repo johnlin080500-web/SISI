@@ -9,8 +9,10 @@
   name: cyberdeck
   description: A cranial implant with two slots for quickhack drives.
   components:
+  - type: GuideHelp
+    guides: [SisCyberdeckGuide]
   - type: Sprite
-    sprite: _Shitmed/Objects/Augments/power.rsi
+    sprite: _SIS/Objects/Cyberdeck/deck.rsi
     state: cell
   - type: ChildOrgan
     parents: [Head]
@@ -45,6 +47,11 @@
   name: syndicate autosurgeon (cyberdeck)
   description: Installs a cyberdeck in a dedicated slot in the head.
   components:
+  - type: GuideHelp
+    guides: [SisCyberdeckGuide]
+  - type: Sprite
+    sprite: _SIS/Objects/Cyberdeck/autosurgeon.rsi
+    state: icon-syndie
   - type: AutoSurgeon
     entries:
     - targetCategory: Head
@@ -57,11 +64,16 @@
   name: engineering quickhack drive
   description: Contains programs for remote control of station engineering systems.
   components:
+  - type: GuideHelp
+    guides: [SisCyberdeckGuide]
   - type: Sprite
-    sprite: Objects/Misc/module.rsi
-    state: datadisk_base
+    sprite: _SIS/Objects/Cyberdeck/drive.rsi
+    layers:
+    - state: datadisk_base
+    - state: datadisk_label
+      color: "#62bcdf"
   - type: QuickhackDrive
-    programs: [Open, Close, Bolt, Unbolt, DisableCamera, ViewCamera, ToggleBreaker, Vend]
+    programs: [Open, Close, Bolt, Unbolt, DisableCamera, EnableCamera, ToggleBreaker, Vend, ToggleAtmos, ToggleAtmosMode, TogglePowerSwitch]
 
 - type: listing
   id: SisUplinkCyberdeck
@@ -79,7 +91,7 @@
   productEntity: SisQuickhackDriveEngineering
   cost:
     Telecrystal: 30
-  categories: [UplinkImplants]
+  categories: [UplinkDisruption]
 
 - type: entity
   parent: [BaseItem, BaseSyndicateContraband]
@@ -87,11 +99,16 @@
   name: intrusion quickhack drive
   description: Contains programs that bypass access controls and compromise electronics.
   components:
+  - type: GuideHelp
+    guides: [SisCyberdeckGuide]
   - type: Sprite
-    sprite: Objects/Misc/module.rsi
-    state: datadisk_encrypted
+    sprite: _SIS/Objects/Cyberdeck/drive.rsi
+    layers:
+    - state: datadisk_base
+    - state: datadisk_label
+      color: "#b580e0"
   - type: QuickhackDrive
-    programs: [EmagAccess, EmagElectronics]
+    programs: [EmagAccess, EmagElectronics, ViewCamera]
 
 - type: listing
   id: SisUplinkQuickhackDriveIntrusion
@@ -100,7 +117,7 @@
   productEntity: SisQuickhackDriveIntrusion
   cost:
     Telecrystal: 30
-  categories: [UplinkImplants]
+  categories: [UplinkDisruption]
 
 - type: entity
   parent: [BaseItem, BaseSyndicateContraband]
@@ -108,8 +125,10 @@
   name: combat quickhack drive
   description: Contains offensive programs for use against cybernetics and electronics.
   components:
+  - type: GuideHelp
+    guides: [SisCyberdeckGuide]
   - type: Sprite
-    sprite: Objects/Misc/module.rsi
+    sprite: _SIS/Objects/Cyberdeck/drive.rsi
     layers:
     - state: datadisk_base
     - state: datadisk_label
@@ -124,4 +143,4 @@
   productEntity: SisQuickhackDriveCombat
   cost:
     Telecrystal: 30
-  categories: [UplinkImplants]
+  categories: [UplinkDisruption]

@@ -241,6 +241,12 @@ public sealed partial class SurveillanceCameraSystem : SharedSurveillanceCameraS
         return ev.Viewed;
     }
 
+    public void SetRemoteDisabled(Entity<SurveillanceCameraComponent> camera, bool disabled)
+    {
+        camera.Comp.RemotelyDisabled = disabled;
+        SetActive(camera, !disabled && _power.IsPowered(camera.Owner), camera.Comp);
+    }
+
     public override void SetActive(EntityUid camera, bool setting, SurveillanceCameraComponent? component = null)
     {
         if (!Resolve(camera, ref component))
@@ -248,7 +254,7 @@ public sealed partial class SurveillanceCameraSystem : SharedSurveillanceCameraS
             return;
         }
 
-        if (setting)
+        if (setting && !component.RemotelyDisabled)
         {
             var attemptEv = new SurveillanceCameraSetActiveAttemptEvent();
             RaiseLocalEvent(camera, ref attemptEv);

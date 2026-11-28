@@ -2,6 +2,10 @@
 
 using Content.Shared.GameTicking;
 using Content.Shared.Interaction;
+using Content.Shared.Physics;
+using Content.Client.Graphics;
+using Content.Client.UserInterface.Controls;
+using Robust.Client.GameObjects;
 using Content.SIS.Shared.Cyberdeck;
 using Robust.Client.Graphics;
 using Robust.Client.Player;
@@ -9,7 +13,7 @@ using Robust.Shared.Enums;
 using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
-using System.Numerics;
+
 
 namespace Content.SIS.Client.Cyberdeck;
 
@@ -20,7 +24,10 @@ public sealed partial class CyberdeckVisualSystem : EntitySystem
     [Dependency] private IPlayerManager _players = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;
     [Dependency] private SharedInteractionSystem _interaction = default!;
-    [Dependency] private SharedTransformSystem _transform = default!;
+    [Dependency] private SpriteSystem _sprites = default!;
+    private SimpleRadialMenu? _wheel;
+    private const string OutlineId = "SisCyberdeckTarget";
+    private static readonly ProtoId<ShaderPrototype> Outline = "SisCyberdeckOutline";
 
     private CyberdeckOverlay? _overlay;
     private EntityUid? _operator;
@@ -32,14 +39,15 @@ public sealed partial class CyberdeckVisualSystem : EntitySystem
     {
         base.Initialize();
         SubscribeNetworkEvent<CyberdeckVisualEvent>(OnVisual);
-        SubscribeNetworkEvent<RoundRestartCleanupEvent>(_ => Clear());
-        SubscribeNetworkEvent<RoundEndMessageEvent>(_ => Clear());
-        SubscribeLocalEvent<LocalPlayerDetachedEvent>(_ => Clear());
+        SubscribeNetworkEvent<CyberdeckWheel>(OnWheel);
+        SubscribeNetworkEvent<RoundRestartCleanupEvent>(_ => CloseInterface());
+        SubscribeNetworkEvent<RoundEndMessageEvent>(_ => CloseInterface());
+        SubscribeLocalEvent<LocalPlayerDetachedEvent>(_ => CloseInterface());
     }
 
     public override void Shutdown()
     {
-        Clear();
+        CloseInterface();
         base.Shutdown();
     }
 
@@ -60,6 +68,13 @@ public sealed partial class CyberdeckVisualSystem : EntitySystem
 
         _operator = user;
         _target = target;
+        if (TryComp<SpriteComponent>(target, out var sprite))
+        {
+            _sprites.SetPostShader((target.Value, sprite), new SpriteComponent.PostShaderArgs(OutlineId, _prototypes.Index(Outline).Instance())
+            {
+                After = ContentPostShaderIds.AfterBaseEffects,
+            });
+        }
         _expires = args.Expires;
         _range = args.Range;
         _overlay = new CyberdeckOverlay(this, _prototypes);
@@ -69,7 +84,7 @@ public sealed partial class CyberdeckVisualSystem : EntitySystem
     private bool CanDisplay()
         => _time.CurTime < _expires && _operator is {} user && user == _players.LocalEntity &&
             _target is {} target && !TerminatingOrDeleted(user) && !TerminatingOrDeleted(target) &&
-            _interaction.InRangeUnobstructed(user, target, _range);
+            _interaction.InRangeUnobstructed(user, target, _range, CollisionGroup.Opaque);
 
     private void Clear()
     {
@@ -79,9 +94,57 @@ public sealed partial class CyberdeckVisualSystem : EntitySystem
             _overlay.Dispose();
         }
 
+        if (_target is {} target && TryComp<SpriteComponent>(target, out var sprite))
+            _sprites.RemovePostShader((target, sprite), OutlineId);
+
         _overlay = null;
         _operator = null;
         _target = null;
+    }
+
+    private void CloseInterface()
+    {
+        _wheel?.Close();
+        Clear();
+    }
+
+    private void OnWheel(CyberdeckWheel message)
+    {
+        _wheel?.Close();
+        var menu = new SimpleRadialMenu();
+        _wheel = menu;
+        var programs = new List<RadialMenuOptionBase>();
+        var cameras = new List<RadialMenuOptionBase>();
+        for (var index = 0; index < message.Options.Length; index++)
+        {
+            var option = message.Options[index];
+            var items = option.Camera ? cameras : programs;
+            items.Add(new RadialMenuActionOption<int>(
+                choice => RaiseNetworkEvent(new CyberdeckMenuChoice(message.Ticket, choice)), index)
+            {
+                IconSpecifier = RadialMenuIconSpecifier.With(option.Icon) ?? RadialMenuIconSpecifier.With((EntProtoId) (option.Camera
+                    ? "SurveillanceCameraEngineering"
+                    : "SisQuickhackDriveEngineering")),
+                ToolTip = option.Label,
+                Order = index,
+            });
+        }
+
+        if (cameras.Count > 0)
+            programs.Add(new RadialMenuNestedLayerOption(cameras)
+            {
+                IconSpecifier = RadialMenuIconSpecifier.With((EntProtoId) "SurveillanceCameraEngineering"),
+                ToolTip = Loc.GetString("cyberdeck-wheel-cameras"),
+            });
+
+        menu.SetButtons(programs);
+        menu.OnClose += () =>
+        {
+            if (_wheel == menu)
+                _wheel = null;
+        };
+        menu.Open();
+        menu.OpenOverMouseScreenPosition();
     }
 
     private sealed class CyberdeckOverlay : Overlay
@@ -111,21 +174,11 @@ public sealed partial class CyberdeckVisualSystem : EntitySystem
 
         protected override void Draw(in OverlayDrawArgs args)
         {
-            if (ScreenTexture == null || _system._target is not {} target)
+            if (ScreenTexture == null)
                 return;
-
-            var viewport = args.Viewport;
-            var world = _system._transform.GetWorldPosition(target);
-            var center = viewport.WorldToLocal(world);
-            center.Y = viewport.Size.Y - center.Y;
-            var edge = viewport.WorldToLocal(world + new Vector2(0.48f, 0));
-            edge.Y = viewport.Size.Y - edge.Y;
-            var radius = Math.Max(1, Vector2.Distance(center, edge));
 
             var handle = args.WorldHandle;
             _shader.SetParameter("SCREEN_TEXTURE", ScreenTexture);
-            _shader.SetParameter("target_center", center);
-            _shader.SetParameter("target_radius", radius);
             handle.UseShader(_shader);
             handle.DrawRect(args.WorldBounds, Color.White);
             handle.UseShader(null);

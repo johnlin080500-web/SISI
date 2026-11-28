@@ -211,6 +211,20 @@ namespace Content.Server.Atmos.Piping.Unary.EntitySystems
         /// <summary>
         ///     Updates a scrubber's appearance and ambience state.
         /// </summary>
+        public void ToggleEnabled(Entity<GasVentScrubberComponent> device)
+        {
+            device.Comp.Enabled = !device.Comp.Enabled;
+            UpdateState(device.Owner, device.Comp);
+        }
+
+        public void ToggleMode(Entity<GasVentScrubberComponent> device)
+        {
+            device.Comp.PumpDirection = device.Comp.PumpDirection == ScrubberPumpDirection.Siphoning
+                ? ScrubberPumpDirection.Scrubbing
+                : ScrubberPumpDirection.Siphoning;
+            UpdateState(device.Owner, device.Comp);
+        }
+
         private void UpdateState(EntityUid uid, GasVentScrubberComponent scrubber,
             AppearanceComponent? appearance = null)
         {

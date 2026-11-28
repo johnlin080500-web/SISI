@@ -12,6 +12,8 @@ using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Popups;
+using Content.Shared.Physics;
+using Content.Shared.SurveillanceCamera.Components;
 using Content.Shared.Verbs;
 using Content.SIS.Shared.Cyberdeck;
 using Content.Trauma.Common.Effects;
@@ -51,7 +53,7 @@ public sealed partial class CyberdeckSystem : EntitySystem
     private readonly Dictionary<EntityUid, Operation> _pending = new();
 
     private readonly record struct Operation(CyberdeckDoAfterEvent Event, EntityUid Deck, EntityUid? Drive, Quickhack? Hack, EntityUid? Organ);
-    private readonly record struct CameraView(EntityUid Deck, EntityUid Camera, TimeSpan Expires);
+    private readonly record struct CameraView(EntityUid Deck, EntityUid Camera);
     private readonly record struct Scan(EntityUid Deck, EntityUid Target, TimeSpan Expires, List<EntityUid> Organs);
     private readonly record struct Program(LocId Name, int Cost, float Seconds);
 
@@ -61,6 +63,10 @@ public sealed partial class CyberdeckSystem : EntitySystem
         [Quickhack.Close] = new("cyberdeck-close", 3, 1.5f),
         [Quickhack.Bolt] = new("cyberdeck-bolt", 4, 2),
         [Quickhack.Unbolt] = new("cyberdeck-unbolt", 4, 2),
+        [Quickhack.EnableCamera] = new("cyberdeck-enable-camera", 3, 2),
+        [Quickhack.TogglePowerSwitch] = new("cyberdeck-toggle-power-switch", 3, 2),
+        [Quickhack.ToggleAtmosMode] = new("cyberdeck-toggle-atmos-mode", 4, 2),
+        [Quickhack.ToggleAtmos] = new("cyberdeck-toggle-atmos", 3, 2),
         [Quickhack.DisableCamera] = new("cyberdeck-disable-camera", 3, 2),
         [Quickhack.ViewCamera] = new("cyberdeck-view-camera", 4, 2),
         [Quickhack.ToggleBreaker] = new("cyberdeck-toggle-breaker", 6, 3),
@@ -77,6 +83,7 @@ public sealed partial class CyberdeckSystem : EntitySystem
     {
         base.Initialize();
         SubscribeLocalEvent<RoundRestartCleanupEvent>(OnRoundRestart);
+        SubscribeNetworkEvent<CyberdeckMenuChoice>(OnMenuChoice);
     }
 
     private void OnRoundRestart(RoundRestartCleanupEvent args)
@@ -85,6 +92,8 @@ public sealed partial class CyberdeckSystem : EntitySystem
         _pending.Clear();
         _nextRecovery.Clear();
         _cameraViews.Clear();
+        _knownCameras.Clear();
+        _menus.Clear();
     }
 
     [SubscribeLocalEvent]
@@ -92,11 +101,24 @@ public sealed partial class CyberdeckSystem : EntitySystem
     {
         var user = ent.Owner;
         var target = args.Target;
+        if (_cameraViews.TryGetValue(user, out var viewing) && viewing.Camera == target)
+        {
+            args.Verbs.Add(new InnateVerb { Text = Loc.GetString("cyberdeck-disconnect"), Act = () => EndCameraView(user) });
+            if (TryDeck(user, out var currentDeck))
+                args.Verbs.Add(new InnateVerb { Text = Loc.GetString("cyberdeck-wheel"), Act = () => OpenWheel(user, currentDeck, default) });
+            return;
+        }
+
         if (!TryDeck(user, out var deck) || !CanReach(user, target, deck.Comp.ScanRange))
             return;
 
         if (target == user)
         {
+            args.Verbs.Add(new InnateVerb
+            {
+                Text = Loc.GetString("cyberdeck-wheel"),
+                Act = () => OpenWheel(user, deck, _scans.GetValueOrDefault(user).Target),
+            });
             if (_cameraViews.ContainsKey(user))
             {
                 args.Verbs.Add(new InnateVerb
@@ -141,10 +163,11 @@ public sealed partial class CyberdeckSystem : EntitySystem
         if (!HasScan(user, deck.Owner, target))
             return;
 
+        args.Verbs.Add(new InnateVerb { Text = Loc.GetString("cyberdeck-wheel"), Act = () => OpenWheel(user, deck, target) });
         var category = new VerbCategory("cyberdeck-programs", null);
         foreach (var (hack, program) in Programs)
         {
-            if (FindDrive(deck.Owner, hack) == null || !Compatible(target, hack))
+            if (hack == Quickhack.ViewCamera || FindDrive(deck.Owner, hack) == null || !Compatible(target, hack))
                 continue;
 
             var insufficient = deck.Comp.Ram < program.Cost;
@@ -160,6 +183,7 @@ public sealed partial class CyberdeckSystem : EntitySystem
                     args.Verbs.Add(new InnateVerb
                     {
                         Category = category,
+                        Icon = ProgramIcon(hack),
                         Priority = order,
                         Text = Loc.GetString("cyberdeck-organ-program",
                             ("program", Loc.GetString(program.Name)), ("organ", Name(organ)), ("ram", program.Cost)),
@@ -174,6 +198,7 @@ public sealed partial class CyberdeckSystem : EntitySystem
             args.Verbs.Add(new InnateVerb
             {
                 Category = category,
+                Icon = ProgramIcon(hack),
                 Text = Loc.GetString("cyberdeck-program", ("program", Loc.GetString(program.Name)), ("ram", program.Cost)),
                 Disabled = insufficient,
                 Message = ProgramTooltip(program, insufficient),
@@ -231,6 +256,8 @@ public sealed partial class CyberdeckSystem : EntitySystem
     private void OnUserShutdown(Entity<CyberdeckUserComponent> ent, ref ComponentShutdown args)
     {
         _scans.Remove(ent.Owner);
+        _menus.Remove(ent.Owner);
+        _knownCameras.Remove(ent.Owner);
         _pending.Remove(ent.Owner);
         EndCameraView(ent.Owner);
         SendVisual(ent.Owner, null, TimeSpan.Zero, 0);
@@ -240,6 +267,8 @@ public sealed partial class CyberdeckSystem : EntitySystem
     private void OnPlayerDetached(Entity<CyberdeckUserComponent> ent, ref PlayerDetachedEvent args)
     {
         _scans.Remove(ent.Owner);
+        _menus.Remove(ent.Owner);
+        _knownCameras.Remove(ent.Owner);
         _pending.Remove(ent.Owner);
         EndCameraView(ent.Owner);
         SendVisual(ent.Owner, null, TimeSpan.Zero, 0);
@@ -272,10 +301,10 @@ public sealed partial class CyberdeckSystem : EntitySystem
 
         foreach (var (user, view) in _cameraViews)
         {
-            if (_time.CurTime >= view.Expires || !HasComp<ActorComponent>(user) ||
+            if (!HasComp<ActorComponent>(user) ||
                 !TryDeck(user, out var deck) || deck.Owner != view.Deck ||
                 FindDrive(deck.Owner, Quickhack.ViewCamera) == null ||
-                !CanReach(user, view.Camera, deck.Comp.ScanRange) ||
+                !CanReachCamera(user, view.Camera, deck.Comp.CameraRange) ||
                 !Compatible(view.Camera, Quickhack.ViewCamera))
                 _expiredViews.Add(user);
         }
@@ -330,7 +359,7 @@ public sealed partial class CyberdeckSystem : EntitySystem
 
         return user == target || (Transform(user).GridUid == Transform(target).GridUid &&
             _containers.IsInSameOrTransparentContainer(user, target) &&
-            _interaction.InRangeUnobstructed(user, target, range));
+            _interaction.InRangeUnobstructed(user, target, range, CollisionGroup.Opaque));
     }
 
     private bool HasScan(EntityUid user, EntityUid deck, EntityUid target)
@@ -358,8 +387,8 @@ public sealed partial class CyberdeckSystem : EntitySystem
 
     private void Start(EntityUid user, Entity<CyberdeckComponent> deck, EntityUid target, Quickhack? hack, EntityUid? organ = null)
     {
-        if (_cameraViews.ContainsKey(user) || _pending.ContainsKey(user) || !TryDeck(user, out var installed) || installed.Owner != deck.Owner ||
-            !CanReach(user, target, deck.Comp.ScanRange))
+        if ((hack != Quickhack.ViewCamera && _cameraViews.ContainsKey(user)) || _pending.ContainsKey(user) || !TryDeck(user, out var installed) || installed.Owner != deck.Owner ||
+            !CanAccessProgramTarget(user, deck.Comp, target, hack))
             return;
 
         EntityUid? drive = null;
@@ -368,7 +397,7 @@ public sealed partial class CyberdeckSystem : EntitySystem
 
         if (hack is {} id)
         {
-            if (!Programs.TryGetValue(id, out var program) || !HasScan(user, deck.Owner, target) ||
+            if (!Programs.TryGetValue(id, out var program) || (id != Quickhack.ViewCamera && !HasScan(user, deck.Owner, target)) ||
                 (organ is {} selected && !_scans[user].Organs.Contains(selected)) ||
                 !CanExecute(target, id, organ) || (drive = FindDrive(deck.Owner, id)) == null || deck.Comp.Ram < program.Cost)
                 return;
@@ -388,10 +417,10 @@ public sealed partial class CyberdeckSystem : EntitySystem
                 BreakOnMove = false,
                 BreakOnHandChange = false,
                 CancelDuplicate = false,
-                DistanceThreshold = deck.Comp.ScanRange,
+                DistanceThreshold = null,
                 ExtraCheck = () => _pending.TryGetValue(user, out var pending) && pending.Event == operation &&
                     TryDeck(user, out var current) && current.Owner == deck.Owner &&
-                    CanReach(user, target, deck.Comp.ScanRange) &&
+                    CanAccessProgramTarget(user, deck.Comp, target, hack) &&
                     targetTransform.MapUid == map && targetTransform.GridUid == grid &&
                     (hack is not {} program || (HasDrive(deck.Owner, drive, program) && CanExecute(target, program, organ))),
             }))
@@ -422,7 +451,7 @@ public sealed partial class CyberdeckSystem : EntitySystem
         _pending.Remove(ent.Owner);
         if (args.Cancelled || args.Target is not {} target ||
             !TryDeck(ent.Owner, out var deck) || deck.Owner != operation.Deck ||
-            !CanReach(ent.Owner, target, deck.Comp.ScanRange))
+            !CanAccessProgramTarget(ent.Owner, deck.Comp, target, operation.Hack))
         {
             if (operation.Hack == null)
                 SendVisual(ent.Owner, null, TimeSpan.Zero, 0);
@@ -433,6 +462,13 @@ public sealed partial class CyberdeckSystem : EntitySystem
 
         if (operation.Hack is not {} hack)
         {
+            if (HasComp<SurveillanceCameraComponent>(target))
+            {
+                if (!_knownCameras.TryGetValue(ent.Owner, out var cameras))
+                    _knownCameras.Add(ent.Owner, cameras = new());
+                cameras.Add(target);
+            }
+
             var expires = _time.CurTime + deck.Comp.ScanLifetime;
             var organs = GetCybernetics(target);
             _scans[ent.Owner] = new Scan(deck.Owner, target, expires, organs);
